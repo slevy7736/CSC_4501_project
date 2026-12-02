@@ -159,10 +159,6 @@ def draw_topology(g: nx.Graph, output_path: str | Path) -> None:
     plt.savefig(output_path, dpi=240, bbox_inches="tight")
     plt.close()
 
-# graph = load_topology('../data/topology.json')                  # this also happens in main
-# draw_topology(graph, '../outputs/topology.png')               # why can't I get permission to write to /student/outputs????
-# draw_topology(graph, '../topology.png')
-
 # graph is not connected
 #test_graph = load_topology('../data/topology_test.json')
 #draw_topology(test_graph, '../topology_test.png')
@@ -277,9 +273,11 @@ def edge_weight(
 
         # Hint: logarithms convert products into sums.
         # i.e., log(a * b) = log(a) + log(b)
-        # but we want high success probability to be represented by a SMALLER number,
-        # try: -(log(a) + log(b)).
-        # But how do we do this on a per weight basis? distribute the -:
+
+        # probabilities are between 0 and 1, and the "logarithm of any number between 0 and 1 is negative"
+        # Ummer, E.K. “1.5.2 Common and Natural Logarithms.” Basic Mathematics for Economics, Business, and Finance, Routledge, 2012, p. 12.
+
+        # try:
         # (-log(a)) + (-log(b))
 
         return -math.log(p)                                 # probability = "p", line 248
@@ -345,7 +343,7 @@ class LinkState:
     """
 
     def __init__(self, capacity: int):
-        self.capacity = capacity                                                # Each link has ce simultaneous service slots.
+        self.capacity = capacity                                                # Each link has ce service slots.
 
         # TODO 4A:
         # Create a min-heap with one 0.0 value per capacity slot.
@@ -380,11 +378,12 @@ class LinkState:
 
         earliest_slot_free_time = heapq.heappop(self.available_times)           # because this job took the shortest time-until-available value
 
-        start_time = max(ready_ms, earliest_slot_free_time)                     # the job cannot start until the link available and the job is ready, so of the two, whichever time is longer will be the job's start time
+        start_time = max(ready_ms, earliest_slot_free_time)                     # the job cannot start until the link available and the job is ready, so of the two, whichever time is bigger will be the job's actual start time
         finish_time = start_time + service_ms                                   # this job's finish time is it's start time + the time it takes to complete this job
 
         heapq.heappush(self.available_times, finish_time)                       # theres one element per service slot
-        #                                                                       # add this jobs finish time to that array so when something comes looking for a service slot, it can accuratly choose the soonest one
+        #                                                                       # add this jobs finish time to that array so when something comes looking for a service slot,
+        #                                                                       # the time-until-available values for each slot are accurate
 
         reservation = (start_time, finish_time)
 
@@ -400,15 +399,15 @@ def make_link_states(g: nx.Graph) -> Dict[Tuple[str, str], LinkState]:
     """Create one LinkState object for each network link."""
     # TODO 4C
 
-    # for every edge in the graph get it's capacity so we can create a linkstate object
-    # for every link pair it with the subsequent linkstate object and store that pair in link_states
+    # for every edge in the graph, get it's capacity so we can --> create a linkstate object
+    # for every link, PAIR it with the subsequent linkstate object, and store that pair in link_states
 
-    # canonical edge gives a single pair for every combination of two nodes that are attached to a link
-    # so we don't have two entries in link_states for a single link
+    # canonical edge gives a SINGLE pair for a combination of two nodes attached to a link
+    # so we don't have two entries in link_states for a single link, i.e. A - B gives (A,B) not (A,B) and (B,A)
 
     linkstate_objects = {}
 
-    for u, v in g.edges:
+    for u, v in g.edges:                                                                                        # create linkstate objects using the link and that link's capacity value
         linkstate_objects[canonical_edge(u, v)] = LinkState(g.edges[u, v]["ce"])                                # edge lookup is G.edges[u, v] (https://networkx.org/documentation/stable/reference/introduction.html#graph-reporting)
 
     return linkstate_objects
@@ -474,7 +473,7 @@ def simulate(
         request_hops = 0
         request_latency = None                                                              # latency is the time it takes for data to get from point A to point B, if the data makes it to point B this is changed to the difference between the finish time of the last hop and the arrival time
 
-        #hop_finish_times = []                                                               # list of finish times for each hop in the request
+        #hop_finish_times = []                                                               # list of finish times for each hop in the request, previously used to get the finish time of the most recent successful hop
         hop_finish = 0
 
         # ========================================================================================================================================
@@ -500,7 +499,7 @@ def simulate(
                 ready_ms = finish_time                                                      # there is a previous hop
             
             start_time, finish_time = link.reserve(ready_ms, service_ms)
-            #hop_finish_times.append(finish_time)                                                # add the finish time to the list of finish times
+            #hop_finish_times.append(finish_time)                                                # (NO LONGER IN USE) add the finish time to the list of finish times
             hop_finish = finish_time
 
             # now the we know the ready time and the actual start time, we can calculate the time spent waiting by finding the difference between the two times
@@ -518,13 +517,13 @@ def simulate(
 
                 if i == (len(path) - 1):                                                    # if the hop was successful and i == (len(path) - 1), we made the final hop in the path
                     request_success = 1                                                     # meaning the whole request was successful
-                    #last_successful_hop_finish = finish_time                                # the finish time of the last successful hop is this hop's finish time
+                    # last_successful_hop_finish = finish_time                              # (NO LONGER IN USE) the finish time of the last successful hop is this hop's finish time
                     request_latency = finish_time - request_arrival                         # latency is the time it takes for data to get from point A to point B, if the request was successful then that means latency == last finish time (finish time for this iteration) - arrival time
                 
                 i = i + 1                                                                   # move to the next hop
 
             else:                                                                           # if random.random() > g.edges[u, v]["success_prob"], the hop was not successful (the link is "failed")
-                #last_successful_hop_finish = hop_finish_times[len(hop_finish_times) - 2]    # the finish time of the last successful hop was the previous hop (a successful hop)'s finish time
+                # last_successful_hop_finish = hop_finish_times[len(hop_finish_times) - 2]  # (NO LONGER IN USE) the finish time of the last successful hop was the previous hop (a successful hop)'s finish time
                 i = len(path)                                                               # ends the while loop, since we stop after the first failed link
 
         # ========================================================================================================================================
@@ -534,7 +533,7 @@ def simulate(
             "src": request_src,
             "dst": request_dst,
             "arrival_ms": request_arrival,                                                  # the arrival time of this request
-            "finish_ms": hop_finish,                                                        # formerly the finish time of the last successful hop for this request, now the finish time of the last attempted hop (regardless if it was successful or a failure)
+            "finish_ms": hop_finish,                                                        # formerly the finish time of the last successful hop for this request, now the finish time of the last attempted hop (regardless if the hop was successful or not)
             "latency_ms": request_latency,
             "waiting_ms": request_wait,                                                     # total time spend waiting for this request
             "hop_count": request_hops,                                                      # number of successful hops for this request
